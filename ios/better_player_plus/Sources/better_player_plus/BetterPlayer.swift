@@ -652,13 +652,22 @@ public class BetterPlayer: NSObject, FlutterPlatformView, FlutterStreamHandler, 
 
     // MARK: - Audio & Tracks
     public func setAudioTrack(name: String, index: Int) {
-        guard let group = player.currentItem?.asset.mediaSelectionGroup(forMediaCharacteristic: .audible) else { return }
-        let options = group.options
-        for audioTrackIndex in 0..<options.count {
-            let option = options[audioTrackIndex]
-            let metas = AVMetadataItem.metadataItems(from: option.commonMetadata, withKey: "title" as (NSCopying & NSObjectProtocol), keySpace: AVMetadataKeySpace(rawValue: "comn"))
-            if let title = metas.first?.stringValue, title == name && audioTrackIndex == index {
-                player.currentItem?.select(option, in: group)
+        // mediaSelectionGroup(forMediaCharacteristic:) waits for the asset to load its media options, and it
+        // did so on the main thread (3-8 s app hangs on live streams). Load the list first, then select on main.
+        guard let item = player.currentItem else { return }
+        let asset = item.asset
+        asset.loadValuesAsynchronously(forKeys: ["availableMediaCharacteristicsWithMediaSelectionOptions"]) { [weak self] in
+            DispatchQueue.main.async {
+                guard let self = self, self.player.currentItem === item,
+                      let group = asset.mediaSelectionGroup(forMediaCharacteristic: .audible) else { return }
+                let options = group.options
+                for audioTrackIndex in 0..<options.count {
+                    let option = options[audioTrackIndex]
+                    let metas = AVMetadataItem.metadataItems(from: option.commonMetadata, withKey: "title" as (NSCopying & NSObjectProtocol), keySpace: AVMetadataKeySpace(rawValue: "comn"))
+                    if let title = metas.first?.stringValue, title == name && audioTrackIndex == index {
+                        item.select(option, in: group)
+                    }
+                }
             }
         }
     }
